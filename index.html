@@ -159,7 +159,7 @@ html,button,select,label{touch-action:manipulation}
 .p-text .pt{color:#ff86b8!important}
 .tc-dark .p-text .pt,.tc-pink .p-text .pt{color:#e8327c!important}
 .p-label,.p-title,.p-sub{cursor:move}
-.m-label,.m-title,.m-sub{cursor:pointer} /* 매거진: 눌러서 고른 글자의 크기를 바꿈 */
+.m-label,.m-title,.m-sub{cursor:move} /* 매거진: 누르면 크기를 바꿀 글자를 고르고, 끌면 셋이 함께 옮겨짐 */
 .text-frame .th-size::before{content:"";position:absolute;inset:-12px} /* 폰에서도 잡기 쉽게 누르는 범위를 넓힘 */
 .p-title span,.m-title span{pointer-events:none} /* 줄마다 나눈 조각 대신 제목 전체가 끌리게 */
 /* 글자 둘레 점선과 오른쪽 아래 크기 조절 점 (미리보기에만) */
@@ -471,7 +471,7 @@ html,button,select,label{touch-action:manipulation}
       <div id="decoColors"></div>
       <p class="hint">제목은 줄마다 색을 다르게 할 수 있어요. 맨 오른쪽 네모를 누르면 원하는 색을 직접 골라요<br>글자 꾸미기는 모든 사진에 똑같이 적용돼요</p>
     </div>
-    <div class="field"><label>글자 위치</label><div class="seg" id="f_pos"><button type="button" data-v="top">위</button><button type="button" data-v="mid">가운데</button><button type="button" data-v="bottom" class="on">아래</button></div><p class="hint">미리보기에서 제목을 끌면 옮겨지고, 점선 오른쪽 아래 분홍 점을 끌면 크기가 바뀌어요 (위·가운데·아래를 누르면 처음 자리로, 작게·보통·크게를 누르면 처음 크기로)</p></div>
+    <div class="field"><label>글자 위치</label><div class="seg" id="f_pos"><button type="button" data-v="top">위</button><button type="button" data-v="mid">가운데</button><button type="button" data-v="bottom" class="on">아래</button></div><p class="hint">미리보기에서 글자를 끌면 옮겨지고(매거진도 돼요), 점선 오른쪽 아래 분홍 점을 끌면 크기가 바뀌어요 (위·가운데·아래를 누르면 처음 자리로, 작게·보통·크게를 누르면 처음 크기로)</p></div>
     <div class="field"><label>정렬</label><div class="seg" id="f_align"><button type="button" data-v="left" class="on">왼쪽</button><button type="button" data-v="center">가운데</button></div></div>
     <div class="field">
       <label>글자 색</label>
@@ -674,6 +674,7 @@ function fitMag(root, L){
   const pm = root.querySelector(".p-mag"), t = pm.querySelector(".m-title"), su = pm.querySelector(".m-sub");
   const {bt, bs} = magBase(pm, L);
   t.style.fontSize = bt + "px"; su.style.fontSize = bs + "px";
+  pm.style.transform = "";
   if(!root.classList.contains("lay-mag") || pm.style.display === "none") return 1;
   const subMin = 0.8 / Math.max(1, textScale); // '크게'에서 작은 글씨가 자리를 차지해 제목이 더 작아지지 않게
   let f = 1;
@@ -682,7 +683,28 @@ function fitMag(root, L){
     t.style.fontSize = bt * f + "px";
     su.style.fontSize = bs * (L.ms ? f : Math.max(f * f, subMin)) + "px"; // 작은 글씨를 먼저 줄여 제목을 크게 남김 (직접 정한 크기면 똑같이 줄임)
   }
+  moveMag(root, L);
   return f; // 1보다 작으면 자리가 모자라 줄인 것
+}
+/* 매거진 글자를 끌어 옮긴 만큼(L.mx, L.my, 포스터 px) 옮김. 글자가 화면 밖이나 로고 띠로 나가지 않게 막고, 실제로 옮긴 값을 돌려줌 */
+function moveMag(root, L){
+  const pm = root.querySelector(".p-mag"), want = {x:L.mx || 0, y:L.my || 0};
+  pm.style.transform = "";
+  const els = [...pm.children].filter(el => el.textContent.trim() && el.offsetHeight);
+  if(!(want.x || want.y) || !els.length) return want; // 안 옮겼거나, 아직 화면에 없는 저장용 복제본이면 붙인 뒤에 다시 잼
+  const R = root.getBoundingClientRect(), sc = R.width / root.offsetWidth, rs = parseFloat(root.style.getPropertyValue("--rs")) || 0, pad = 24, rg = document.createRange();
+  let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
+  els.forEach(el => {
+    rg.selectNodeContents(el);
+    const a = (el.classList.contains("pill") ? el : rg).getBoundingClientRect();
+    l = Math.min(l, a.left); t = Math.min(t, a.top); r = Math.max(r, a.right); b = Math.max(b, a.bottom);
+  });
+  /* 처음 자리(0)는 언제나 갈 수 있게 범위에 넣음 */
+  const clamp = (v, lo, hi) => Math.max(Math.min(lo, 0), Math.min(Math.max(hi, 0), v));
+  const x = clamp(want.x, pad - (l - R.left) / sc, root.offsetWidth - pad - (r - R.left) / sc);
+  const y = clamp(want.y, rs + pad - (t - R.top) / sc, (root.querySelector(".p-foot").getBoundingClientRect().top - b) / sc - 12);
+  if(x || y) pm.style.transform = `translate(${x}px,${y}px)`;
+  return {x, y};
 }
 
 const TOP_BIAS = 0.6; // 위아래가 잘릴 때 0 = 가운데, 1 = 사진 맨 위에 맞춤
@@ -1289,6 +1311,9 @@ document.addEventListener("paste", e => {
     if(mt){
       magSel = ["label", "title", "sub"].find(x => mt.classList.contains("m-" + x));
       placeTextHandle();
+      const L = layNow();
+      textDrag = {x:e.clientX, y:e.clientY, tx:L.mx || 0, ty:L.my || 0, mag:true, moved:false};
+      wrap.setPointerCapture(e.pointerId);
       e.preventDefault();
       return;
     }
@@ -1309,6 +1334,18 @@ document.addEventListener("paste", e => {
   wrap.addEventListener("pointermove", e => {
     if(textDrag){
       const L = layNow(), r = ratio();
+      if(textDrag.mag){
+        const dx = e.clientX - textDrag.x, dy = e.clientY - textDrag.y;
+        if(!textDrag.moved && Math.hypot(dx, dy) < 4) return; // 글자를 고르려고 누를 때 조금 흔들린 건 무시
+        textDrag.moved = true;
+        const near = v => Math.abs(v) < 5 / previewScale ? 0 : v; // 처음 자리 가까이 오면 딱 맞춤
+        L.mx = near(textDrag.tx + dx / previewScale);
+        L.my = near(textDrag.ty + dy / previewScale);
+        const m = moveMag($("posterRoot"), L);
+        L.mx = m.x; L.my = m.y;
+        placeTextHandle();
+        return;
+      }
       /* 글자가 화면 밖으로 완전히 나가지 않게 포스터 크기 안에서만 */
       L.tx = Math.max(-r.w * .8, Math.min(r.w * .8, textDrag.tx + (e.clientX - textDrag.x) / previewScale));
       L.ty = Math.max(-r.h * .9, Math.min(r.h * .9, textDrag.ty + (e.clientY - textDrag.y) / previewScale));
@@ -1329,7 +1366,7 @@ document.addEventListener("paste", e => {
     applyImgTransform();
   });
   function end(e){
-    if(textDrag){ textDrag = null; return; }
+    if(textDrag){ textDrag = null; clearPending(); return; }
     if(!pts.delete(e.pointerId)) return;
     if(pts.size) rebase(); else wrap.classList.remove("dragging");
   }
@@ -1480,7 +1517,7 @@ wireSeg("f_preset", v => {
 });
 wireSeg("f_pos", v => {
   setLay("pos", v);
-  const L = layEach && P() ? P().lay : G; L.tx = L.ty = 0; // 위·가운데·아래를 고르면 끌어 옮긴 위치는 처음으로
+  const L = layEach && P() ? P().lay : G; L.tx = L.ty = L.mx = L.my = 0; // 위·가운데·아래를 고르면 끌어 옮긴 위치는 처음으로
   syncText(); autoRefit();
 });
 wireSeg("f_align", v => { setLay("align", v); });
@@ -2023,7 +2060,7 @@ async function collectWork(){
     settings:{
       preset:segVal("f_preset"), ratio:$("f_ratio").value, ratioManuallySet, reelsSafe:$("f_reelsSafe").checked,
       fit:segVal("f_fit"), bg:segVal("f_bgMode"), textColor:segVal("f_textColor"), shade:segVal("f_shade"),
-      pos:G.pos, align:G.align, tx:G.tx || 0, ty:G.ty || 0, ts:G.ts || 1, ms:G.ms || null, size:segVal("f_size"), textOn:segVal("f_textOn"), layEach,
+      pos:G.pos, align:G.align, tx:G.tx || 0, ty:G.ty || 0, ts:G.ts || 1, ms:G.ms || null, mx:G.mx || 0, my:G.my || 0, size:segVal("f_size"), textOn:segVal("f_textOn"), layEach,
       shared:{...shared}, foot:$("f_foot").value,
       blurType:segVal("f_blurType"), blurShape:segVal("f_blurShape"), blurLevel,
       layout:G.layout, maker:$("f_maker").value, makerCustom:$("f_makerCustom").value, magLabel:$("f_magLabel").value,
@@ -2061,7 +2098,7 @@ async function restoreWork(w){
     shared.title = s.shared.title || ""; shared.sub = s.shared.sub || "";
     $("f_foot").value = s.foot || "";
     setSegUI("f_layout", s.layout || "basic");
-    Object.assign(G, {layout:s.layout || "basic", pos:s.pos || "bottom", align:s.align || "left", tx:s.tx || 0, ty:s.ty || 0, ts:s.ts || 1, ms:s.ms || null});
+    Object.assign(G, {layout:s.layout || "basic", pos:s.pos || "bottom", align:s.align || "left", tx:s.tx || 0, ty:s.ty || 0, ts:s.ts || 1, ms:s.ms || null, mx:s.mx || 0, my:s.my || 0});
     layEach = !!s.layEach; $("f_layEach").checked = layEach;
     $("f_magLabel").value = s.magLabel ?? "COLOR.M";
     $("f_maker").value = s.maker || "Character Maker"; $("f_makerCustom").value = s.makerCustom || "";
